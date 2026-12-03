@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
+import { isSiteSeoHost, SITE_CANONICAL } from '../shared/siteSeo'
 import { ErrCode } from '../shared/types'
 import { withAssetCacheHeaders } from './lib/assetHeaders'
 import { fetchAssetResponse } from './lib/assetRouting'
 import { corsHeaders, corsPreflight } from './lib/cors'
 import { fail, ok } from './lib/response'
+import { preventHtmlIndexing, rewriteSiteHome, siteRobots, siteSitemap } from './lib/siteSeo'
 import { authRequired } from './middleware/auth'
 import adminRoutes from './routes/admin'
 import authRoutes from './routes/auth'
@@ -84,12 +86,27 @@ app.onError((err, c) => {
 })
 
 app.all('*', async (c) => {
-  if (new URL(c.req.url).pathname.startsWith('/api/')) {
+  const url = new URL(c.req.url)
+  if (url.pathname.startsWith('/api/')) {
     return c.json(fail(ErrCode.NOT_FOUND, 'not found'))
   }
 
-  const response = await fetchAssetResponse(c.req.raw, c.env.ASSETS)
-  return withAssetCacheHeaders(c.req.raw, response)
+  const request = c.req.raw
+  if (!isSiteSeoHost(url.hostname) || !['GET', 'HEAD'].includes(request.method)) {
+    return withAssetCacheHeaders(request, await fetchAssetResponse(request, c.env.ASSETS))
+  }
+  const isCanonicalHost = url.origin + '/' === SITE_CANONICAL
+  if (isCanonicalHost && url.pathname === '/robots.txt') return siteRobots()
+  if (isCanonicalHost && url.pathname === '/sitemap.xml') return await siteSitemap(c.env.DB)
+  if (url.pathname === '/index.html') return Response.redirect(SITE_CANONICAL, 308)
+
+  if (url.pathname === '/') {
+    const assetRequest = new Request(new URL('/', url), { method: request.method })
+    const shell = await fetchAssetResponse(assetRequest, c.env.ASSETS)
+    return withAssetCacheHeaders(request, await rewriteSiteHome(shell, c.env.DB))
+  }
+  const response = await fetchAssetResponse(request, c.env.ASSETS)
+  return withAssetCacheHeaders(request, preventHtmlIndexing(response))
 })
 
 export default app

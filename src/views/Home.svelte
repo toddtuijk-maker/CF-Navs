@@ -11,6 +11,7 @@
   import HomeFloatingActions from '../components/HomeFloatingActions.svelte'
   import HomeHeroSearch from '../components/HomeHeroSearch.svelte'
   import type { BookmarkReorganizeReq, NavigationSetting, PublicBookmark, PublicCategory, PublicSettings, ThemeMode } from '../../shared/types'
+  import { isSiteSeoHost, siteSeoTitle } from '../../shared/siteSeo'
   import {
     bookmarkMatchesSearch,
     clampTitleFontSize,
@@ -134,6 +135,7 @@
   $: totalBookmarks = sortedBookmarks.length
   $: visibleBookmarkCount = visibleBookmarks.length
   $: pageTitle = title || settings?.site_title || '导航首页'
+  const isSeoLanding = typeof location !== 'undefined' && isSiteSeoHost(location.hostname) && location.pathname === '/'
   $: siteTitleColor = settings?.site_title_color?.trim() || 'inherit'
   $: siteTitleFontSize = clampTitleFontSize(settings?.site_title_font_size)
   $: contentLayout = settings?.content_layout ?? {
@@ -425,8 +427,8 @@
 </script>
 
 <svelte:head>
-  <title>{pageTitle}</title>
-  <meta name="description" content={pageDescription} />
+  <title>{isSeoLanding ? siteSeoTitle(pageTitle) : pageTitle}</title>
+  {#if !isSeoLanding}<meta name="description" content={pageDescription} />{/if}
 </svelte:head>
 
 <div
